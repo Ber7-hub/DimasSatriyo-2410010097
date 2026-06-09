@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GestureGame AI — Hand Gesture Control</title>
+  <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* ===== RESET & BASE ===== */
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg-deep:    #060b14;
+      --bg-panel:   #0d1525;
+      --bg-card:    #111c30;
+      --border:     rgba(56, 189, 248, 0.15);
+      --border-glow:rgba(56, 189, 248, 0.5);
+      --accent:     #38bdf8;
+      --accent2:    #818cf8;
+      --green:      #22c55e;
+      --red:        #ef4444;
+      --yellow:     #f59e0b;
+      --text:       #e2e8f0;
+      --muted:      #64748b;
+      --font-hud:   'Orbitron', monospace;
+      --font-body:  'Inter', sans-serif;
+    }
+
+    body {
+      background: var(--bg-deep);
+      color: var(--text);
+      font-family: var(--font-body);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ===== ANIMATED BACKGROUND GRID ===== */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(56,189,248,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56,189,248,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ===== HEADER ===== */
+    header {
+      position: relative;
+      z-index: 10;
+      background: linear-gradient(180deg, #0a1628 0%, transparent 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 0.85rem 1.8rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .logo-icon {
+      width: 38px; height: 38px;
+      background: linear-gradient(135deg, #1d4ed8, #7c3aed);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.2rem;
+      box-shadow: 0 0 20px rgba(124,58,237,0.5);
+    }
+
+    .logo h1 {
+      font-family: var(--font-hud);
+      font-size: 1.05rem;
+      font-weight: 800;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      letter-spacing: 1px;
+    }
+
+    .logo p { font-size: 0.7rem; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; }
+
+    .header-right { display: flex; align-items: center; gap: 1rem; }
+
+    .status-badge {
+      display: flex; align-items: center; gap: 0.4rem;
+      background: rgba(34,197,94,0.1);
+      border: 1px solid rgba(34,197,94,0.3);
+      border-radius: 20px;
+      padding: 0.3rem 0.8rem;
+      font-size: 0.75rem; color: var(--green);
+    }
+
+    .status-dot {
+      width: 7px; height: 7px;
+      background: var(--green);
+      border-radius: 50%;
+      animation: pulse-dot 2s infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(1.4); }
+    }
+
+    .btn-reset {
+      background: rgba(239,68,68,0.1);
+      border: 1px solid rgba(239,68,68,0.3);
+      color: var(--red);
+      border-radius: 8px;
+      padding: 0.35rem 0.9rem;
+      font-size: 0.75rem;
+      cursor: pointer;
+      font-family: var(--font-body);
+      transition: all 0.2s;
+    }
+    .btn-reset:hover { background: rgba(239,68,68,0.2); border-color: var(--red); }
+
+    /* ===== MAIN LAYOUT ===== */
+    .main {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      grid-template-rows: auto auto;
+      gap: 1.2rem;
+      padding: 1.2rem 1.8rem;
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+
+    /* ===== CARD BASE ===== */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.1rem 1.25rem;
+    }
+
+    .card-title {
+      font-family: var(--font-hud);
+      font-size: 0.65rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      margin-bottom: 0.9rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .card-title::before {
+      content: '';
+      display: inline-block;
+      width: 3px; height: 12px;
+      background: var(--accent);
+      border-radius: 2px;
+    }
+
+    /* ===== VIDEO PANEL ===== */
+    .video-panel {
+      grid-row: 1 / 3;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .video-header {
+      padding: 0.7rem 1rem;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .video-header span {
+      font-family: var(--font-hud);
+      font-size: 0.65rem;
+      color: var(--muted);
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+    }
+
+    .cam-feed {
+      flex: 1;
+      position: relative;
+      min-height: 400px;
+      background: #050a12;
+    }
+
+    .cam-feed img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* Corner scan lines */
+    .cam-feed::before, .cam-feed::after {
+      content: '';
+      position: absolute;
+      width: 24px; height: 24px;
+      border-color: var(--accent);
+      border-style: solid;
+      z-index: 2;
+      opacity: 0.7;
+    }
+    .cam-feed::before { top: 12px; left: 12px; border-width: 2px 0 0 2px; }
+    .cam-feed::after  { top: 12px; right: 12px; border-width: 2px 2px 0 0; }
+
+    .cam-corners-bottom::before, .cam-corners-bottom::after {
+      content: '';
+      position: absolute;
+      width: 24px; height: 24px;
+      border-color: var(--accent);
+      border-style: solid;
+      z-index: 2;
+      opacity: 0.7;
+    }
+    .cam-corners-bottom::before { bottom: 12px; left: 12px; border-width: 0 0 2px 2px; }
+    .cam-corners-bottom::after  { bottom: 12px; right: 12px; border-width: 0 2px 2px 0; }
+
+    /* No-hand overlay */
+    .no-hand-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(5,10,18,0.75);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.7rem;
+      z-index: 3;
+      opacity: 0;
+      transition: opacity 0.4s;
+      pointer-events: none;
+    }
+    .no-hand-overlay.visible { opacity: 1; }
+    .no-hand-overlay p { font-size: 0.9rem; color: var(--muted); letter-spacing: 1px; }
+    .pulse-hand { font-size: 3.5rem; animation: float-hand 2s ease-in-out infinite; }
+    @keyframes float-hand { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-12px)} }
+
+    /* ===== GESTURE CARD ===== */
+    .gesture-card {
+      position: relative;
+      overflow: hidden;
+    }
+
+    .gesture-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at 50% 0%, rgba(56,189,248,0.07) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .gesture-main {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .gesture-emoji-wrap {
+      width: 72px; height: 72px;
+      border-radius: 16px;
+      background: var(--bg-panel);
+      border: 2px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 2.4rem;
+      flex-shrink: 0;
+      transition: border-color 0.3s, box-shadow 0.3s;
+      position: relative;
+    }
+
+    .gesture-emoji-wrap.active {
+      border-color: var(--active-color, var(--accent));
+      box-shadow: 0 0 20px var(--active-color, var(--accent));
+    }
+
+    .gesture-info { flex: 1; }
+    .gesture-name {
+      font-family: var(--font-hud);
+      font-size: 1rem;
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: 1px;
+    }
+    .gesture-action {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 0.2rem;
+    }
+    .gesture-action span { color: var(--accent); font-weight: 600; }
+
+    .key-badge {
+      display: inline-block;
+      margin-top: 0.4rem;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 10px;
+      font-family: var(--font-hud);
+      font-size: 0.7rem;
+      color: var(--accent2);
+      letter-spacing: 1px;
+    }
+
+    /* Confidence bar */
+    .conf-section { margin-top: 0.85rem; }
+    .conf-label {
+      display: flex; justify-content: space-between;
+      font-size: 0.72rem; color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    .conf-label span:last-child { color: var(--text); font-weight: 600; }
+    .conf-track {
+      height: 5px;
+      background: var(--bg-panel);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .conf-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      transition: width 0.25s ease;
+    }
+
+    /* ===== STATS ROW ===== */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.6rem;
+    }
+
+    .stat-item {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.65rem 0.8rem;
+    }
+
+    .stat-label { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+    .stat-val {
+      font-family: var(--font-hud);
+      font-size: 1.2rem;
+      font-weight: 800;
+      margin-top: 0.15rem;
+    }
+
+    /* ===== GESTURE HISTORY ===== */
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      max-height: 150px;
+      overflow-y: auto;
+    }
+
+    .history-list::-webkit-scrollbar { width: 3px; }
+    .history-list::-webkit-scrollbar-track { background: transparent; }
+    .history-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .history-item {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.3rem 0.5rem;
+      background: var(--bg-panel);
+      border-radius: 6px;
+      animation: slide-in 0.3s ease;
+      font-size: 0.78rem;
+    }
+
+    @keyframes slide-in {
+      from { opacity: 0; transform: translateX(-10px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    .history-time { color: var(--muted); font-size: 0.65rem; min-width: 35px; }
+    .history-emoji { font-size: 1rem; }
+    .history-name { color: var(--text); flex: 1; }
+    .history-action { color: var(--accent); font-size: 0.7rem; }
+
+    /* ===== GESTURE REFERENCE ===== */
+    .gesture-ref-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.45rem;
+    }
+
+    .ref-item {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.3rem;
+      text-align: center;
+      transition: border-color 0.2s, background 0.2s;
+      cursor: default;
+    }
+
+    .ref-item.active-ref {
+      border-color: var(--active-color, var(--accent));
+      background: rgba(56, 189, 248, 0.07);
+    }
+
+    .ref-emoji { font-size: 1.3rem; }
+    .ref-name { font-size: 0.55rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; }
+    .ref-key  { font-size: 0.6rem; color: var(--accent); font-weight: 700; margin-top: 1px; }
+
+    /* ===== SNAKE GAME ===== */
+    .game-panel {
+      grid-column: 1 / 2;
+    }
+
+    .snake-wrap {
+      display: flex;
+      align-items: flex-start;
+      gap: 1rem;
+    }
+
+    #snakeCanvas {
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #080f1c;
+      image-rendering: pixelated;
+    }
+
+    .snake-info { flex: 1; }
+    .snake-score {
+      font-family: var(--font-hud);
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--accent);
+    }
+    .snake-score-label { font-size: 0.7rem; color: var(--muted); margin-bottom: 0.5rem; }
+    .snake-high {
+      font-family: var(--font-hud);
+      font-size: 1rem;
+      color: var(--yellow);
+    }
+    .snake-high-label { font-size: 0.65rem; color: var(--muted); margin-bottom: 0.8rem; }
+
+    .snake-legend { display: flex; flex-direction: column; gap: 0.3rem; }
+    .legend-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.72rem; color: var(--muted); }
+    .legend-emoji { font-size: 0.95rem; }
+
+    .snake-status {
+      margin-top: 0.8rem;
+      font-size: 0.75rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    #snakeMsg {
+      font-family: var(--font-hud);
+      font-size: 0.75rem;
+      padding: 0.4rem 0.7rem;
+      background: rgba(56,189,248,0.08);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--accent);
+      margin-top: 0.5rem;
+      min-height: 2rem;
+    }
+
+    /* ===== RESPONSIVE ===== */
+    @media (max-width: 1024px) {
+      .main { grid-template-columns: 1fr; }
+      .video-panel { grid-row: auto; }
+      .game-panel { grid-column: auto; }
+    }
+
+    /* ===== SCAN ANIMATION ===== */
+    @keyframes scan {
+      0%   { transform: translateY(-100%); }
+      100% { transform: translateY(100vh); }
+    }
+    .scan-line {
+      position: fixed;
+      left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(56,189,248,0.15), transparent);
+      animation: scan 6s linear infinite;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* FPS badge */
+    .fps-badge {
+      font-family: var(--font-hud);
+      font-size: 0.65rem;
+      color: var(--muted);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 8px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="scan-line"></div>
+
+<!-- ===== HEADER ===== -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">🎮</div>
+    <div>
+      <h1>GestureGame AI</h1>
+      <p>Real-time Hand Gesture Controller</p>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="status-badge">
+      <div class="status-dot"></div>
+      <span id="connStatus">Menghubungkan...</span>
+    </div>
+    <span class="fps-badge" id="fpsBadge">-- fps</span>
+    <button class="btn-reset" onclick="resetSession()">↺ Reset</button>
+  </div>
+</header>
+
+<!-- ===== MAIN ===== -->
+<div class="main">
+
+  <!-- ===== LEFT: VIDEO ===== -->
+  <div class="video-panel">
+    <div class="video-header">
+      <span>📷 Camera Feed — MediaPipe Hand Detection</span>
+      <span id="handStatus" style="color:var(--muted)">Tidak ada tangan</span>
+    </div>
+    <div class="cam-feed cam-corners-bottom">
+      <img src="/video_feed" alt="Camera Feed" id="camFeed">
+      <div class="no-hand-overlay" id="noHandOverlay">
+        <div class="pulse-hand">🤚</div>
+        <p>Arahkan tangan ke kamera</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== RIGHT COLUMN ===== -->
+  <div style="display:flex; flex-direction:column; gap:1.2rem;">
+
+    <!-- Gesture Terdeteksi -->
+    <div class="card gesture-card">
+      <div class="card-title">Gesture Terdeteksi</div>
+      <div class="gesture-main">
+        <div class="gesture-emoji-wrap" id="emojiWrap">
+          <span id="mainEmoji">❓</span>
+        </div>
+        <div class="gesture-info">
+          <div class="gesture-name" id="gestureName">MENUNGGU</div>
+          <div class="gesture-action">Aksi: <span id="gestureAction">—</span></div>
+          <div class="key-badge" id="gestureKey">KEY: —</div>
+        </div>
+      </div>
+      <div class="conf-section">
+        <div class="conf-label">
+          <span>Confidence</span>
+          <span id="confText">—</span>
+        </div>
+        <div class="conf-track">
+          <div class="conf-fill" id="confFill" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="card">
+      <div class="card-title">Statistik Sesi</div>
+      <div class="stats-grid">
+        <div class="stat-item">
+          <div class="stat-label">Score</div>
+          <div class="stat-val" style="color:var(--accent)" id="statScore">0</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Total Gesture</div>
+          <div class="stat-val" style="color:var(--text)" id="statTotal">0</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Streak</div>
+          <div class="stat-val" style="color:var(--green)" id="statStreak">0</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Best Streak</div>
+          <div class="stat-val" style="color:var(--yellow)" id="statBest">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Gesture History -->
+    <div class="card">
+      <div class="card-title">Riwayat Gesture</div>
+      <div class="history-list" id="historyList">
+        <div style="color:var(--muted);font-size:0.8rem;text-align:center;padding:1rem 0">
+          Belum ada gesture...
+        </div>
+      </div>
+    </div>
+
+    <!-- Gesture Reference -->
+    <div class="card">
+      <div class="card-title">Panduan Gesture</div>
+      <div class="gesture-ref-grid" id="gestureRef">
+        <div class="ref-item" data-gesture="FIST">
+          <div class="ref-emoji">✊</div>
+          <div class="ref-name">FIST</div>
+          <div class="ref-key">JUMP</div>
+        </div>
+        <div class="ref-item" data-gesture="OPEN_HAND">
+          <div class="ref-emoji">🖐</div>
+          <div class="ref-name">OPEN</div>
+          <div class="ref-key">PAUSE</div>
+        </div>
+        <div class="ref-item" data-gesture="POINT_UP">
+          <div class="ref-emoji">👆</div>
+          <div class="ref-name">UP</div>
+          <div class="ref-key">W</div>
+        </div>
+        <div class="ref-item" data-gesture="POINT_DOWN">
+          <div class="ref-emoji">👇</div>
+          <div class="ref-name">DOWN</div>
+          <div class="ref-key">S</div>
+        </div>
+        <div class="ref-item" data-gesture="POINT_LEFT">
+          <div class="ref-emoji">👈</div>
+          <div class="ref-name">LEFT</div>
+          <div class="ref-key">A</div>
+        </div>
+        <div class="ref-item" data-gesture="POINT_RIGHT">
+          <div class="ref-emoji">👉</div>
+          <div class="ref-name">RIGHT</div>
+          <div class="ref-key">D</div>
+        </div>
+        <div class="ref-item" data-gesture="PEACE">
+          <div class="ref-emoji">✌️</div>
+          <div class="ref-name">PEACE</div>
+          <div class="ref-key">ATTACK</div>
+        </div>
+        <div class="ref-item" data-gesture="THUMBS_UP">
+          <div class="ref-emoji">👍</div>
+          <div class="ref-name">THUMB</div>
+          <div class="ref-key">CONFIRM</div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- end right col -->
+
+  <!-- ===== BOTTOM: SNAKE GAME ===== -->
+  <div class="card game-panel">
+    <div class="card-title">🐍 Mini Snake Game — Kontrol dengan Gesture Tangan</div>
+    <div class="snake-wrap">
+      <canvas id="snakeCanvas" width="280" height="280"></canvas>
+      <div class="snake-info">
+        <div class="snake-score-label">SKOR</div>
+        <div class="snake-score" id="snakeScore">0</div>
+        <div class="snake-high-label">REKOR</div>
+        <div class="snake-high" id="snakeHigh">0</div>
+        <div class="snake-legend">
+          <div class="legend-row"><span class="legend-emoji">👆</span> Maju atas</div>
+          <div class="legend-row"><span class="legend-emoji">👇</span> Maju bawah</div>
+          <div class="legend-row"><span class="legend-emoji">👈</span> Maju kiri</div>
+          <div class="legend-row"><span class="legend-emoji">👉</span> Maju kanan</div>
+          <div class="legend-row"><span class="legend-emoji">✌️</span> Mulai/Restart</div>
+          <div class="legend-row"><span class="legend-emoji">🖐</span> Pause</div>
+        </div>
+        <div id="snakeMsg">Gunakan gesture ✌️ untuk mulai!</div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- end main -->
+
+<!-- ===== SCRIPTS ===== -->
+<script>
+// ====================================================
+// SOCKET.IO — Receive gesture data
+// ====================================================
+const socket = io();
+let lastGesture = 'UNKNOWN';
+let handDetected = false;
+
+const COLORS = {
+  FIST:        '#ef4444',
+  OPEN_HAND:   '#f59e0b',
+  POINT_UP:    '#22c55e',
+  POINT_DOWN:  '#3b82f6',
+  POINT_LEFT:  '#8b5cf6',
+  POINT_RIGHT: '#ec4899',
+  PEACE:       '#14b8a6',
+  THUMBS_UP:   '#f97316',
+  UNKNOWN:     '#6b7280',
+};
+
+socket.on('connect', () => {
+  document.getElementById('connStatus').textContent = 'Terhubung';
+});
+
+socket.on('disconnect', () => {
+  document.getElementById('connStatus').textContent = 'Terputus';
+});
+
+socket.on('gesture_data', (data) => {
+  const g = data.gesture;
+  const color = data.color || COLORS[g] || '#38bdf8';
+
+  // Update gesture display
+  document.getElementById('mainEmoji').textContent = data.emoji;
+  document.getElementById('gestureName').textContent = g;
+  document.getElementById('gestureAction').textContent = data.action;
+  document.getElementById('gestureKey').textContent = 'KEY: ' + (data.key || '—');
+
+  const wrap = document.getElementById('emojiWrap');
+  wrap.style.setProperty('--active-color', color);
+  wrap.classList.toggle('active', g !== 'UNKNOWN');
+
+  // Confidence
+  const pct = Math.round(data.confidence * 100);
+  document.getElementById('confFill').style.width = pct + '%';
+  document.getElementById('confText').textContent = pct + '%';
+
+  // Stats
+  document.getElementById('statScore').textContent = data.score || 0;
+  document.getElementById('statTotal').textContent = data.total || 0;
+  document.getElementById('statStreak').textContent = data.streak || 0;
+  document.getElementById('statBest').textContent = data.best_streak || 0;
+  document.getElementById('fpsBadge').textContent = (data.fps || 0) + ' fps';
+
+  // Hand detected
+  handDetected = data.hand_detected;
+  document.getElementById('noHandOverlay').classList.toggle('visible', !handDetected);
+  document.getElementById('handStatus').textContent = handDetected
+    ? '🟢 Tangan terdeteksi'
+    : '🔴 Tidak ada tangan';
+  document.getElementById('handStatus').style.color = handDetected ? '#22c55e' : '#ef4444';
+
+  // History
+  if (data.history && data.history.length > 0) {
+    updateHistory(data.history);
+  }
+
+  // Highlight reference card
+  document.querySelectorAll('.ref-item').forEach(el => {
+    const isActive = el.dataset.gesture === g;
+    el.classList.toggle('active-ref', isActive);
+    if (isActive) el.style.setProperty('--active-color', color);
+  });
+
+  // Feed gesture to snake game
+  if (g !== lastGesture) {
+    handleSnakeGesture(g);
+    lastGesture = g;
+  }
+});
+
+function updateHistory(history) {
+  const list = document.getElementById('historyList');
+  const reversed = [...history].reverse();
+  list.innerHTML = reversed.map(h => `
+    <div class="history-item">
+      <span class="history-time">${h.time}s</span>
+      <span class="history-emoji">${h.emoji}</span>
+      <span class="history-name">${h.gesture}</span>
+      <span class="history-action">${getAction(h.gesture)}</span>
+    </div>
+  `).join('');
+}
+
+function getAction(gesture) {
+  const map = {
+    FIST:'JUMP', OPEN_HAND:'PAUSE', POINT_UP:'FWD', POINT_DOWN:'BACK',
+    POINT_LEFT:'LEFT', POINT_RIGHT:'RIGHT', PEACE:'ATTACK', THUMBS_UP:'OK', UNKNOWN:'—'
+  };
+  return map[gesture] || '—';
+}
+
+async function resetSession() {
+  await fetch('/api/reset');
+}
+
+// ====================================================
+// SNAKE GAME
+// ====================================================
+const canvas = document.getElementById('snakeCanvas');
+const ctx = canvas.getContext('2d');
+const CELL = 14;
+const COLS = Math.floor(canvas.width / CELL);
+const ROWS = Math.floor(canvas.height / CELL);
+
+let snake, dir, nextDir, food, running, paused, score, highScore = 0, gameLoop;
+
+function initSnake() {
+  snake = [{x: 10, y: 10}, {x: 9, y: 10}, {x: 8, y: 10}];
+  dir = {x: 1, y: 0};
+  nextDir = {x: 1, y: 0};
+  score = 0;
+  running = false;
+  paused = false;
+  placeFood();
+  drawSnake();
+  snakeMsg('Gesture ✌️ untuk mulai!');
+  document.getElementById('snakeScore').textContent = score;
+}
+
+function placeFood() {
+  let pos;
+  do {
+    pos = {x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS)};
+  } while (snake.some(s => s.x === pos.x && s.y === pos.y));
+  food = pos;
+}
+
+function drawSnake() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Grid
+  ctx.strokeStyle = 'rgba(56,189,248,0.04)';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x <= COLS; x++) {
+    ctx.beginPath(); ctx.moveTo(x*CELL, 0); ctx.lineTo(x*CELL, canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y <= ROWS; y++) {
+    ctx.beginPath(); ctx.moveTo(0, y*CELL); ctx.lineTo(canvas.width, y*CELL); ctx.stroke();
+  }
+
+  // Food (pulsing)
+  const pulse = 0.7 + 0.3 * Math.sin(Date.now() / 300);
+  ctx.shadowColor = '#ef4444';
+  ctx.shadowBlur = 10 * pulse;
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.arc(food.x * CELL + CELL/2, food.y * CELL + CELL/2, CELL/2 * 0.7 * pulse, 0, Math.PI*2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Snake body
+  snake.forEach((seg, i) => {
+    const isHead = i === 0;
+    const t = 1 - i / snake.length;
+    ctx.fillStyle = isHead
+      ? '#38bdf8'
+      : `rgba(${Math.round(56 + (129-56)*t)}, ${Math.round(189 + (140-189)*t)}, ${Math.round(248 + (248-248)*t)}, ${0.4 + 0.6*t})`;
+    ctx.shadowColor = isHead ? '#38bdf8' : 'transparent';
+    ctx.shadowBlur = isHead ? 8 : 0;
+    const pad = isHead ? 1 : 2;
+    ctx.beginPath();
+    ctx.roundRect(seg.x*CELL + pad, seg.y*CELL + pad, CELL - pad*2, CELL - pad*2, isHead ? 4 : 3);
+    ctx.fill();
+  });
+  ctx.shadowBlur = 0;
+}
+
+function stepSnake() {
+  dir = nextDir;
+  const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+
+  // Wall collision
+  if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) {
+    endGame(); return;
+  }
+  // Self collision
+  if (snake.some(s => s.x === head.x && s.y === head.y)) {
+    endGame(); return;
+  }
+
+  snake.unshift(head);
+
+  if (head.x === food.x && head.y === food.y) {
+    score += 10;
+    document.getElementById('snakeScore').textContent = score;
+    if (score > highScore) {
+      highScore = score;
+      document.getElementById('snakeHigh').textContent = highScore;
+    }
+    placeFood();
+    snakeMsg(`+10 🍎 Skor: ${score}`);
+  } else {
+    snake.pop();
+  }
+
+  drawSnake();
+}
+
+function startGame() {
+  if (running) return;
+  running = true;
+  paused = false;
+  snakeMsg('🐍 Game berjalan! Arahkan dengan gesture...');
+  if (gameLoop) clearInterval(gameLoop);
+  gameLoop = setInterval(stepSnake, 130);
+}
+
+function endGame() {
+  running = false;
+  clearInterval(gameLoop);
+  if (score > highScore) highScore = score;
+  document.getElementById('snakeHigh').textContent = highScore;
+  snakeMsg(`💀 Game Over! Skor: ${score} | Gesture ✌️ untuk main lagi`);
+  setTimeout(() => initSnake(), 1800);
+}
+
+function togglePause() {
+  if (!running) return;
+  paused = !paused;
+  if (paused) {
+    clearInterval(gameLoop);
+    snakeMsg('⏸ Pause — Gesture ✌️ untuk lanjut');
+  } else {
+    gameLoop = setInterval(stepSnake, 130);
+    snakeMsg('▶ Lanjut!');
+  }
+}
+
+function handleSnakeGesture(gesture) {
+  if (gesture === 'PEACE') {
+    if (!running) startGame();
+    else if (paused) togglePause();
+    return;
+  }
+  if (gesture === 'OPEN_HAND') { togglePause(); return; }
+  if (!running || paused) return;
+
+  const dirMap = {
+    POINT_UP:    {x: 0,  y: -1},
+    POINT_DOWN:  {x: 0,  y:  1},
+    POINT_LEFT:  {x: -1, y:  0},
+    POINT_RIGHT: {x: 1,  y:  0},
+  };
+  if (dirMap[gesture]) {
+    const nd = dirMap[gesture];
+    // Cegah arah balik
+    if (nd.x !== -dir.x || nd.y !== -dir.y) {
+      nextDir = nd;
+    }
+  }
+}
+
+function snakeMsg(msg) {
+  document.getElementById('snakeMsg').textContent = msg;
+}
+
+// Animasi loop untuk food pulse
+function animLoop() {
+  if (!running) drawSnake();
+  requestAnimationFrame(animLoop);
+}
+
+initSnake();
+animLoop();
+</script>
+</body>
+</html>
